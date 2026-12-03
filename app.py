@@ -23,36 +23,20 @@ def t(key, *args):
         return text.format(*args)
     return text
 
-# キャッシュ: タスクIDマップ作成
-@st.cache_data
-def get_task_name_map(lang):
-    # Trader名はなんでもよいのでダミー
-    query = get_tasks_query("Any", lang=lang)
-    data = TarkovClient.run_query(query)
-    task_map = {}
-    if data and data.get('tasks'):
-        for t in data['tasks']:
-            tid = str(t.get('tarkovDataId'))
-            if tid and tid != "None":
-                task_map[tid] = t['name']
-    return task_map
-
-# ヘルパー: 条件フォーマット
-def format_requirements(reqs, task_map=None):
-    if not reqs:
+# ヘルパー: 条件フォーマット (トレーダーの購入条件: LL / 解放タスク)
+def format_requirements(vendor):
+    if not vendor:
         return ""
     parts = []
-    for r in reqs:
-        if r['type'] == 'loyaltyLevel':
-            parts.append(t("req_ll").format(r['value']))
-        elif r['type'] == 'questCompleted':
-            val = str(r['value'])
-            task_name = task_map.get(val, val) if task_map else t("req_quest")
-            parts.append(f"{task_name}")
+    if vendor.get('minTraderLevel'):
+        parts.append(t("req_ll").format(vendor['minTraderLevel']))
+    task_unlock = vendor.get('taskUnlock')
+    if task_unlock:
+        parts.append(task_unlock.get('name') or t("req_quest"))
     return ", ".join(parts)
 
 # ヘルパー: 価格情報取得 (フリマ最適、トレーダー最適、条件)
-def get_price_info(item, task_map=None):
+def get_price_info(item):
     buy_for = item.get('buyFor') or []
     
     # フリマ
@@ -68,7 +52,7 @@ def get_price_info(item, task_map=None):
         valid_deals = [x for x in trader_deals if x.get('price') is not None]
         if valid_deals:
             best_deal = min(valid_deals, key=lambda x: x['price'])
-            req_str = format_requirements(best_deal.get('requirements', []), task_map)
+            req_str = format_requirements(best_deal.get('vendor'))
             trader_info = {
                 'price': best_deal['price'],
                 'name': best_deal['vendor']['name'],
@@ -84,7 +68,7 @@ def get_price_info(item, task_map=None):
 def calculate_price(item):
     price = item.get('avg24hPrice')
     if price is None:
-        info = get_price_info(item) # 名前解決不要なので task_map=None
+        info = get_price_info(item)
         if info['flea_price']:
             price = info['flea_price']
         elif info['trader']:
@@ -199,9 +183,6 @@ elif current_feature == "price":
     }
     mode_key = st.radio(t("search_mode_label"), list(search_modes.keys()), format_func=lambda x: search_modes[x], horizontal=True)
 
-    # タスク名マップをロード (キャッシュ活用)
-    task_map = get_task_name_map(st.session_state.lang_code)
-
     # 1. キーワード検索
     if mode_key == "keyword":
         search_term = st.text_input(t("search_item_placeholder"))
@@ -211,7 +192,7 @@ elif current_feature == "price":
             
             if data and data.get('items'):
                 for item in data['items']:
-                    info = get_price_info(item, task_map)
+                    info = get_price_info(item)
                     flea_disp = t("price_format").format(info['flea_price']) if info['flea_price'] else t("not_sold")
                     
                     trader_str = "-"
@@ -317,7 +298,7 @@ elif current_feature == "price":
                 if data and data.get('items'):
                     rows = []
                     for item in data['items']:
-                        info = get_price_info(item, task_map)
+                        info = get_price_info(item)
                         
                         trader_disp = "-"
                         trader_price = 0
@@ -354,8 +335,10 @@ elif current_feature == "price":
                     
                     for task in data['tasks']:
                         for obj in task.get('objectives', []):
-                            # TaskObjectiveItem 以外は item キーがない場合がある
-                            item = obj.get('item')
+                            # TaskObjectiveItem 以外は items キーがない場合がある
+                            # items は納品可能な候補。旧 item フィールドと同じく先頭を代表とする
+                            items = obj.get('items') or []
+                            item = items[0] if items else None
                             if not item:
                                 continue
                             
@@ -379,7 +362,7 @@ elif current_feature == "price":
                     rows = []
                     for name, item_entry in item_map.items():
                         obj = item_entry['obj']
-                        info = get_price_info(obj, task_map)
+                        info = get_price_info(obj)
                         
                         trader_disp = "-"
                         if info['trader']:
@@ -410,7 +393,7 @@ elif current_feature == "task":
     
     col1, col2 = st.columns([1, 2])
     with col1:
-        traders = ["Prapor", "Therapist", "Fence", "Skier", "Peacekeeper", "Mechanic", "Ragman", "Jaeger"]
+        traders = ["Prapor", "Therapist", "Fence", "Skier", "Peacekeeper", "Mechanic", "Ragman", "Jaeger", "Ref"]
         target_trader = st.selectbox(t("trader"), traders)
         
         # フィルタ

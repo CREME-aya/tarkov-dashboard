@@ -4,7 +4,7 @@ def get_ammo_query(caliber: str, lang: str = "ja") -> str:
     """
     return f"""
     {{
-        items(categoryNames: Ammo, name: "{caliber}", lang: {lang}) {{
+        items(categoryNames: ["Ammo"], name: "{caliber}", lang: {lang}) {{
             name
             shortName
             avg24hPrice
@@ -12,10 +12,12 @@ def get_ammo_query(caliber: str, lang: str = "ja") -> str:
                 price
                 vendor {{
                     name
-                }}
-                requirements {{
-                    type
-                    value
+                    ... on TraderOffer {{
+                        minTraderLevel
+                        taskUnlock {{
+                            name
+                        }}
+                    }}
                 }}
             }}
             properties {{
@@ -43,10 +45,12 @@ def get_item_price_query(search_term: str, lang: str = "ja") -> str:
                 price
                 vendor {{
                     name
-                }}
-                requirements {{
-                    type
-                    value
+                    ... on TraderOffer {{
+                        minTraderLevel
+                        taskUnlock {{
+                            name
+                        }}
+                    }}
                 }}
             }}
             sellFor {{
@@ -135,8 +139,8 @@ def get_items_by_category_query(category_names: list[str], lang: str = "ja") -> 
     """
     指定されたカテゴリのアイテム一覧を取得するクエリ。
     """
-    # カテゴリリストをGraphQLのEnum形式文字列に変換 (例: [Ammo, Meds])
-    cats_str = ", ".join(category_names)
+    # カテゴリリストをGraphQLの文字列リストに変換 (例: ["Ammo", "Meds"])
+    cats_str = ", ".join(f'"{c}"' for c in category_names)
     
     return f"""
     {{
@@ -148,10 +152,12 @@ def get_items_by_category_query(category_names: list[str], lang: str = "ja") -> 
                 price
                 vendor {{
                     name
-                }}
-                requirements {{
-                    type
-                    value
+                    ... on TraderOffer {{
+                        minTraderLevel
+                        taskUnlock {{
+                            name
+                        }}
+                    }}
                 }}
             }}
             sellFor {{
@@ -171,14 +177,14 @@ def get_task_items_query(lang: str = "ja") -> str:
     """
     return f"""
     {{
-        tasks(limit: 200, lang: {lang}) {{
+        tasks(lang: {lang}) {{
             name
             trader {{
                 name
             }}
             objectives {{
                 ... on TaskObjectiveItem {{
-                    item {{
+                    items {{
                         name
                         shortName
                         avg24hPrice
@@ -186,10 +192,12 @@ def get_task_items_query(lang: str = "ja") -> str:
                             price
                             vendor {{
                                 name
-                            }}
-                            requirements {{
-                                type
-                                value
+                                ... on TraderOffer {{
+                                    minTraderLevel
+                                    taskUnlock {{
+                                        name
+                                    }}
+                                }}
                             }}
                         }}
                         link
